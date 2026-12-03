@@ -17,23 +17,35 @@ jobs:
         run: |
           test -f source.zip
           unzip -q source.zip -d extracted
-          cp -R extracted/CASHLY_Flutter/. .
+          test -f extracted/CASHLY_Flutter/pubspec.yaml
+          test -f extracted/CASHLY_Flutter/lib/main.dart
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: "3.24.5"
           cache: true
 
+      - name: Generate Android project structure
+        run: |
+          flutter create --platforms=android --org com.rtna cashly_build
+          cp extracted/CASHLY_Flutter/pubspec.yaml cashly_build/pubspec.yaml
+          rm -rf cashly_build/lib
+          cp -R extracted/CASHLY_Flutter/lib cashly_build/lib
+          if [ -f extracted/CASHLY_Flutter/analysis_options.yaml ]; then
+            cp extracted/CASHLY_Flutter/analysis_options.yaml cashly_build/analysis_options.yaml
+          fi
+
       - name: Get dependencies
+        working-directory: cashly_build
         run: flutter pub get
 
       - name: Build APK
+        working-directory: cashly_build
         run: flutter build apk --release
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: CASHLY-by-RTNA-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: cashly_build/build/app/outputs/flutter-apk/app-release.apk
