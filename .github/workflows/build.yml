@@ -42,7 +42,7 @@ jobs:
         working-directory: cashly_build
         run: flutter pub get
         
-       - name: Get SHA1 fingerprint
+      - name: Get SHA1 fingerprint
         working-directory: cashly_build/android
         run: |
           mkdir -p ~/.android
