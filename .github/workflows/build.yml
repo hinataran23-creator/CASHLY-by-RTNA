@@ -42,9 +42,25 @@ jobs:
         working-directory: cashly_build
         run: flutter pub get
         
-      - name: Show Android signing fingerprints
+       - name: Get SHA1 fingerprint
         working-directory: cashly_build/android
-        run: ./gradlew signingReport
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore ~/.android/debug.keystore \
+              -storepass android \
+              -alias AndroidDebugKey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          keytool -list -v \
+            -keystore ~/.android/debug.keystore \
+            -storepass android \
+            -alias AndroidDebugKey
 
       - name: Generate Android app icon
         working-directory: cashly_build
