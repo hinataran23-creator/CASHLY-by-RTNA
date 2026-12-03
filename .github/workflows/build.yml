@@ -32,6 +32,8 @@ jobs:
           cp extracted/CASHLY_Flutter/pubspec.yaml cashly_build/pubspec.yaml
           rm -rf cashly_build/lib
           cp -R extracted/CASHLY_Flutter/lib cashly_build/lib
+          rm -rf cashly_build/assets
+          cp -R extracted/CASHLY_Flutter/assets cashly_build/assets
           if [ -f extracted/CASHLY_Flutter/analysis_options.yaml ]; then
             cp extracted/CASHLY_Flutter/analysis_options.yaml cashly_build/analysis_options.yaml
           fi
@@ -39,6 +41,10 @@ jobs:
       - name: Get dependencies
         working-directory: cashly_build
         run: flutter pub get
+
+      - name: Generate Android app icon
+        working-directory: cashly_build
+        run: dart run flutter_launcher_icons
 
       - name: Build APK
         working-directory: cashly_build
