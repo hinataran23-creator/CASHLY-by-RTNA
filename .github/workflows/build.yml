@@ -4,11 +4,12 @@ name: Build CASHLY Flutter APK
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "master" ]
+    branches: ["main", "master"]
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,47 +30,99 @@ jobs:
       - name: Generate Android project structure
         run: |
           flutter create --platforms=android --org com.rtna cashly_build
+
           cp extracted/CASHLY_Flutter/pubspec.yaml cashly_build/pubspec.yaml
+
           rm -rf cashly_build/lib
           cp -R extracted/CASHLY_Flutter/lib cashly_build/lib
+
           rm -rf cashly_build/assets
           cp -R extracted/CASHLY_Flutter/assets cashly_build/assets
+
           if [ -f extracted/CASHLY_Flutter/analysis_options.yaml ]; then
             cp extracted/CASHLY_Flutter/analysis_options.yaml cashly_build/analysis_options.yaml
           fi
 
+      - name: Configure Android release signing
+        working-directory: cashly_build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CASHLY_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.CASHLY_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.CASHLY_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CASHLY_KEY_ALIAS }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_PASSWORD"
+          test -n "$KEY_ALIAS"
+
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/cashly-release.jks
+
+          cat > android/key.properties <<EOF
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=cashly-release.jks
+          EOF
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          gradle = Path("android/app/build.gradle.kts")
+          content = gradle.read_text()
+
+          imports = """import java.util.Properties
+          import java.io.FileInputStream
+
+          val keystoreProperties = Properties()
+          val keystorePropertiesFile = rootProject.file("key.properties")
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+          }
+
+          """
+
+          if "val keystoreProperties = Properties()" not in content:
+              content = imports + content
+
+          signing = """    signingConfigs {
+                  create("release") {
+                      keyAlias = keystoreProperties["keyAlias"] as String
+                      keyPassword = keystoreProperties["keyPassword"] as String
+                      storeFile = file(keystoreProperties["storeFile"] as String)
+                      storePassword = keystoreProperties["storePassword"] as String
+                  }
+              }
+
+          """
+
+          if 'create("release")' not in content:
+              content = content.replace("    buildTypes {", signing + "    buildTypes {", 1)
+
+          content = content.replace(
+              'signingConfig = signingConfigs.getByName("debug")',
+              'signingConfig = signingConfigs.getByName("release")'
+          )
+
+          if 'signingConfig = signingConfigs.getByName("release")' not in content:
+              raise SystemExit("Impossible de configurer la signature release.")
+
+          gradle.write_text(content)
+          PY
+
       - name: Get dependencies
         working-directory: cashly_build
         run: flutter pub get
-        
-      - name: Get SHA1 fingerprint
-        working-directory: cashly_build/android
-        run: |
-          mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore ~/.android/debug.keystore \
-              -storepass android \
-              -alias AndroidDebugKey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-          keytool -list -v \
-            -keystore ~/.android/debug.keystore \
-            -storepass android \
-            -alias AndroidDebugKey
 
       - name: Generate Android app icon
         working-directory: cashly_build
         run: dart run flutter_launcher_icons
 
       - name: Set Android app name
-        run: sed -i 's/android:label="[^"]*"/android:label="CASHLY"/' cashly_build/android/app/src/main/AndroidManifest.xml
+        run: |
+          sed -i 's/android:label="[^"]*"/android:label="CASHLY"/' cashly_build/android/app/src/main/AndroidManifest.xml
 
-      - name: Build APK
+      - name: Build signed APK
         working-directory: cashly_build
         run: |
           flutter build apk --release
